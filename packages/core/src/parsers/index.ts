@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ParseResult, ParserContext, SourceType } from '../types';
 import { loadAgentAliasMap, loadCommunityAliasMap } from '../normalize/index';
 import { parseTrafficMonthly } from './traffic-monthly';
+import { parseSalesLog } from './sales-log';
 
 export { detectSourceType } from './detect';
 
@@ -75,7 +76,17 @@ export async function parseUpload(args: {
         result.status = r.monthly_rows_written + r.daily_rows_written > 0 ? 'success' : 'partial';
         break;
       }
-      case 'sales_log':
+      case 'sales_log': {
+        const r = await parseSalesLog(buffer, ctx, supabase);
+        result.rows_written = {
+          sales: r.sales_rows_written,
+          contingencies: r.contingencies_rows_written,
+          plans: r.plans_upserted,
+        };
+        result.warnings = r.warnings;
+        result.status = r.sales_rows_written > 0 ? 'success' : 'partial';
+        break;
+      }
       case 'osc_report':
       case 'marketing_scorecard':
       case 'sds_report':

@@ -68,7 +68,7 @@ export async function parseTrafficMonthly(
     // Columns: D=name(3), E=registered(4), F=unregistered(5), G=bbacks(6),
     //          H=self_sched(7), I=osc(8), J=mls(9), K=nter_now(10),
     //          L=total(11), M=price_outs(12)
-    const monthlyRows: Array<Record<string, unknown>> = [];
+    const communityRows: Array<Record<string, unknown>> = [];
     for (let r = 5; r <= 16; r++) {
       const row = matrix[r];
       if (!row) continue;
@@ -82,7 +82,7 @@ export async function parseTrafficMonthly(
         });
         continue;
       }
-      monthlyRows.push({
+      communityRows.push({
         builder_id: ctx.builder_id,
         community_id: communityId,
         period_start: periodStart,
@@ -100,6 +100,7 @@ export async function parseTrafficMonthly(
     }
 
     // Agent rows: 24–36
+    const agentRows: Array<Record<string, unknown>> = [];
     for (let r = 24; r <= 36; r++) {
       const row = matrix[r];
       if (!row) continue;
@@ -113,7 +114,7 @@ export async function parseTrafficMonthly(
         });
         continue;
       }
-      monthlyRows.push({
+      agentRows.push({
         builder_id: ctx.builder_id,
         agent_id: agentId,
         period_start: periodStart,
@@ -131,10 +132,17 @@ export async function parseTrafficMonthly(
       });
     }
 
-    if (monthlyRows.length > 0) {
-      const { error } = await supabase.from('traffic_monthly').insert(monthlyRows);
-      if (error) throw new Error(`traffic_monthly insert failed: ${error.message}`);
-      monthlyWritten = monthlyRows.length;
+    // Insert communities + agents separately so PostgREST doesn't pad nulls
+    // for keys only one half has (community rows lack samis/agent_id, etc.)
+    if (communityRows.length > 0) {
+      const { error } = await supabase.from('traffic_monthly').insert(communityRows);
+      if (error) throw new Error(`traffic_monthly (community) insert failed: ${error.message}`);
+      monthlyWritten += communityRows.length;
+    }
+    if (agentRows.length > 0) {
+      const { error } = await supabase.from('traffic_monthly').insert(agentRows);
+      if (error) throw new Error(`traffic_monthly (agent) insert failed: ${error.message}`);
+      monthlyWritten += agentRows.length;
     }
   }
 
