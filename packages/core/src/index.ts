@@ -16,6 +16,14 @@ export {
   resolveAlias,
 } from './normalize/index';
 export { createServiceClient } from './supabase';
+export { computeFunnel, DEFAULT_BENCHMARKS } from './analytics/funnel';
+export type {
+  FunnelSnapshot,
+  FunnelStage,
+  IndustryBenchmarks,
+  GapToGoal,
+  HealthStatus,
+} from './analytics/funnel';
 export type {
   Json,
   SourceType,
