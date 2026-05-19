@@ -3,6 +3,7 @@ import type { ParseResult, ParserContext, SourceType } from '../types';
 import { loadAgentAliasMap, loadCommunityAliasMap } from '../normalize/index';
 import { parseTrafficMonthly } from './traffic-monthly';
 import { parseSalesLog } from './sales-log';
+import { parseOscReport } from './osc-report';
 
 export { detectSourceType } from './detect';
 
@@ -87,7 +88,17 @@ export async function parseUpload(args: {
         result.status = r.sales_rows_written > 0 ? 'success' : 'partial';
         break;
       }
-      case 'osc_report':
+      case 'osc_report': {
+        const r = await parseOscReport(buffer, ctx, supabase);
+        result.rows_written = {
+          leads: r.leads_rows_written,
+          appointments_monthly: r.appointments_rows_written,
+        };
+        result.warnings = r.warnings;
+        result.status =
+          r.leads_rows_written + r.appointments_rows_written > 0 ? 'success' : 'partial';
+        break;
+      }
       case 'marketing_scorecard':
       case 'sds_report':
       case 'area_cma':
