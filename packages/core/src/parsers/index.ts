@@ -93,10 +93,13 @@ export async function parseUpload(args: {
         result.rows_written = {
           leads: r.leads_rows_written,
           appointments_monthly: r.appointments_rows_written,
+          monthly_metrics: r.monthly_metrics_rows_written,
         };
         result.warnings = r.warnings;
         result.status =
-          r.leads_rows_written + r.appointments_rows_written > 0 ? 'success' : 'partial';
+          r.leads_rows_written + r.appointments_rows_written + r.monthly_metrics_rows_written > 0
+            ? 'success'
+            : 'partial';
         break;
       }
       case 'marketing_scorecard':

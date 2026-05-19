@@ -32,6 +32,7 @@ type AnyClient = SupabaseClient<any, any, any>;
 interface OscReportResult {
   leads_rows_written: number;
   appointments_rows_written: number;
+  monthly_metrics_rows_written: number;
   warnings: ParseWarning[];
 }
 
@@ -79,6 +80,7 @@ export async function parseOscReport(
 
   let leadsRows: Array<Record<string, unknown>> = [];
   let apptsRows: Array<Record<string, unknown>> = [];
+  let metricRows: Array<Record<string, unknown>> = [];
 
   // -------- Leads by source --------
   // Sheet structure: header row 2 has month labels in cols 1..12; col 0 = source label
@@ -179,6 +181,40 @@ export async function parseOscReport(
     const agedAppts = findMetricRow('Kept Appointments from Aged Leads');
     const boylMade = findMetricRow('Appointment Made BOYL');
     const boylKept = findMetricRow('Appointment Kept BOYL');
+    const websiteTraffic = findMetricRow('Website Traffic');
+    const allLeads = findMetricRow('All Leads');
+    const totalOnlineSales = findMetricRow('Total Online Sales');
+    const totalCompanySales = findMetricRow('Total Company Sales');
+    const callAnswerRate = findMetricRow('Call Answer Rate');
+
+    // Build monthly_metrics rows for any Summary KPIs we want to track
+    const summaryMetrics: Array<{ row: typeof websiteTraffic; key: string }> = [
+      { row: websiteTraffic, key: 'website_traffic' },
+      { row: allLeads, key: 'all_leads' },
+      { row: totalOnlineSales, key: 'total_online_sales' },
+      { row: totalCompanySales, key: 'total_company_sales' },
+      { row: callAnswerRate, key: 'call_answer_rate' },
+    ];
+    for (let monthIdx = 1; monthIdx <= 12; monthIdx++) {
+      const colIdx = 1 + monthIdx;
+      const { start, end } = monthRange(year, monthIdx);
+      for (const { row, key } of summaryMetrics) {
+        if (!row) continue;
+        const raw = row[colIdx];
+        if (raw === null || raw === undefined || raw === '') continue;
+        // Skip zeros and falsy that aren't legitimate
+        const num = typeof raw === 'number' ? raw : Number(String(raw).replace(/[^\d.-]/g, ''));
+        if (!Number.isFinite(num) || num === 0) continue;
+        metricRows.push({
+          builder_id: ctx.builder_id,
+          period_start: start,
+          period_end: end,
+          metric_name: key,
+          value: num,
+          upload_id: ctx.upload_id,
+        });
+      }
+    }
 
     // Per-month aggregate (community_id = NULL = org-level)
     for (let monthIdx = 1; monthIdx <= 12; monthIdx++) {
@@ -226,9 +262,21 @@ export async function parseOscReport(
     apptsWritten = apptsRows.length;
   }
 
+  let metricsWritten = 0;
+  if (metricRows.length > 0) {
+    // Upsert via ON CONFLICT (builder_id, period_start, metric_name) — each
+    // file re-upload refreshes the metric value for that month.
+    const { error } = await supabase
+      .from('monthly_metrics')
+      .upsert(metricRows, { onConflict: 'builder_id,period_start,metric_name' });
+    if (error) throw new Error(`monthly_metrics upsert failed: ${error.message}`);
+    metricsWritten = metricRows.length;
+  }
+
   return {
     leads_rows_written: leadsWritten,
     appointments_rows_written: apptsWritten,
+    monthly_metrics_rows_written: metricsWritten,
     warnings: ctx.warnings,
   };
 }

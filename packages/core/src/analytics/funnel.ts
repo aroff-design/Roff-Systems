@@ -107,18 +107,15 @@ export async function computeFunnel(
     { data: apptRows },
     { data: salesRows, count: salesCount },
   ] = await Promise.all([
-    // Web traffic — sum of org-level appointments_monthly rows is a proxy
-    // for now; the Summary sheet doesn't write web traffic into a table.
-    // TODO: write Summary "Website Traffic" line into a metric table for true
-    // web-traffic counts. For now we use lead source 'Web Form' counts × 100
-    // as a rough proxy (or 0 if not present).
+    // Real "Website Traffic" from the OSC report Summary sheet, written to
+    // monthly_metrics by the parser. This is the top-of-funnel number.
     supabase
-      .from('leads')
-      .select('count')
+      .from('monthly_metrics')
+      .select('value')
       .eq('builder_id', args.builder_id)
+      .eq('metric_name', 'website_traffic')
       .gte('period_start', args.period_start)
-      .lte('period_end', args.period_end)
-      .ilike('source', '%web form%'),
+      .lte('period_end', args.period_end),
     supabase
       .from('leads')
       .select('count, source')
@@ -141,7 +138,7 @@ export async function computeFunnel(
       .lte('pa_date', args.period_end),
   ]);
 
-  const webTraffic = sumField<{ count: number }>(webTrafficRows, 'count');
+  const webTraffic = sumField<{ value: number }>(webTrafficRows, 'value');
   const totalLeads = sumField<{ count: number; source?: string }>(leadRows, 'count');
   const apptsMade = sumField<{ appts_made: number }>(apptRows, 'appts_made');
   const apptsKept = sumField<{ appts_kept: number }>(apptRows, 'appts_kept');

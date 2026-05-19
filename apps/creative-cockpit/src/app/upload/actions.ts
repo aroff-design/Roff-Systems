@@ -144,8 +144,9 @@ export async function processUploadedFiles(
     });
   }
 
-  revalidatePath('/');
-  revalidatePath('/upload');
+  // Invalidate every dashboard route so freshly-uploaded data is visible
+  // immediately. `revalidatePath('/', 'layout')` flushes the whole tree.
+  revalidatePath('/', 'layout');
   return results;
 }
 

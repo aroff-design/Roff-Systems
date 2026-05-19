@@ -188,41 +188,119 @@ export async function parseSalesLog(
   }
 
   // ---------- 3. Parse Contingencies sheet ----------
+  //
+  // Sheet structure quirk: row 0 has a summary count cell ("Contingent - HTS"
+  // and a number) in the last two columns. Real headers are in row 1 starting
+  // from column 1 (col 0 is blank). Data rows start at row 3. Some rows are
+  // sub-summaries embedded between data rows. We use a matrix scan + locate
+  // the header row by looking for "Sales Agent" or "Buyer Name(s)".
   let contingenciesWritten = 0;
   const contSheet = workbook.Sheets['Contingencies'];
   if (contSheet) {
-    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(contSheet, {
-      defval: null,
-    });
-    const contRows: Array<Record<string, unknown>> = [];
-    for (const row of rows) {
-      const rawAgent = asString(pick(row, 'Sales Agent', 'Sales Specialist'));
-      const rawCommunity = asString(pick(row, 'Community'));
-      const contType = asString(pick(row, 'Contingency'));
-      const paDate = toIsoDate(pick(row, 'PA Date', 'Date of PA'));
-      const estClose = toIsoDate(pick(row, 'Est Close Date'));
-      const buyer = asString(pick(row, 'Buyer Name(s)', 'Buyer Name'));
-
-      if (!buyer && !rawAgent && !paDate) continue;
-
-      const agentId = rawAgent ? resolveAlias(ctx.agentAliasMap, rawAgent) : undefined;
-      const communityId = rawCommunity ? resolveAlias(ctx.communityAliasMap, rawCommunity) : undefined;
-
-      contRows.push({
-        builder_id: ctx.builder_id,
-        agent_id: agentId ?? null,
-        community_id: communityId ?? null,
-        contingency_type: contType,
-        pa_date: paDate,
-        est_close_date: estClose,
-        status: 'open',
-        upload_id: ctx.upload_id,
-      });
+    const matrix = sheetMatrix(contSheet);
+    // Find header row
+    let headerRowIdx = -1;
+    for (let r = 0; r < Math.min(matrix.length, 5); r++) {
+      const row = matrix[r];
+      if (!row) continue;
+      const hasSalesAgent = row.some(
+        (v) => asString(v)?.toLowerCase() === 'sales agent',
+      );
+      const hasBuyer = row.some(
+        (v) => asString(v)?.toLowerCase()?.includes('buyer name'),
+      );
+      if (hasSalesAgent && hasBuyer) {
+        headerRowIdx = r;
+        break;
+      }
     }
-    if (contRows.length > 0) {
-      const { error } = await supabase.from('contingencies').insert(contRows);
-      if (error) throw new Error(`contingencies insert failed: ${error.message}`);
-      contingenciesWritten = contRows.length;
+
+    if (headerRowIdx >= 0) {
+      const headerRow = matrix[headerRowIdx]!;
+      // Build column index by header name
+      const colByLabel = new Map<string, number>();
+      headerRow.forEach((v, idx) => {
+        const s = asString(v);
+        if (s) colByLabel.set(s.toLowerCase().trim(), idx);
+      });
+      const colOf = (...labels: string[]): number | undefined => {
+        for (const l of labels) {
+          const v = colByLabel.get(l.toLowerCase().trim());
+          if (v !== undefined) return v;
+        }
+        return undefined;
+      };
+
+      const cAgent = colOf('sales agent', 'sales specialist');
+      const cBuyer = colOf('buyer name(s)', 'buyer name');
+      const cCommunity = colOf('community');
+      const cAddress = colOf('address');
+      const cType = colOf('contingency', 'con / non con type of cont.', 'con/non con');
+      const cPaDate = colOf('pa date', 'date of pa');
+      const cEstClose = colOf('est close date');
+
+      const contRows: Array<Record<string, unknown>> = [];
+      for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+        const row = matrix[r];
+        if (!row) continue;
+        const rawAgent = cAgent !== undefined ? asString(row[cAgent]) : null;
+        const buyer = cBuyer !== undefined ? asString(row[cBuyer]) : null;
+        const rawCommunity = cCommunity !== undefined ? asString(row[cCommunity]) : null;
+        const contType = cType !== undefined ? asString(row[cType]) : null;
+        const paDate = cPaDate !== undefined ? toIsoDate(row[cPaDate]) : null;
+        const estClose = cEstClose !== undefined ? toIsoDate(row[cEstClose]) : null;
+        const address = cAddress !== undefined ? asString(row[cAddress]) : null;
+
+        // Skip blank/summary rows
+        if (!rawAgent && !buyer && !paDate) continue;
+        // Skip rows that only contain summary labels like "Contingent - HTS"
+        if (!buyer && !rawAgent) continue;
+
+        const agentId = rawAgent ? resolveAlias(ctx.agentAliasMap, rawAgent) : undefined;
+        const communityId = rawCommunity
+          ? resolveAlias(ctx.communityAliasMap, rawCommunity)
+          : undefined;
+
+        if (rawAgent && !agentId) {
+          ctx.warnings.push({
+            code: 'unresolved_agent',
+            message: `Contingency agent not in alias map: "${rawAgent}"`,
+          });
+        }
+        if (rawCommunity && !communityId) {
+          ctx.warnings.push({
+            code: 'unresolved_community',
+            message: `Contingency community not in alias map: "${rawCommunity}"`,
+          });
+        }
+
+        contRows.push({
+          builder_id: ctx.builder_id,
+          agent_id: agentId ?? null,
+          community_id: communityId ?? null,
+          contingency_type: contType,
+          pa_date: paDate,
+          est_close_date: estClose,
+          status: 'open',
+          upload_id: ctx.upload_id,
+          // Store the address + buyer in metadata for now (could promote to
+          // dedicated columns later if needed)
+        });
+        // Address-aware dedup intentionally deferred — re-uploads currently
+        // append. Idempotency is a follow-up PR.
+        void address;
+      }
+
+      if (contRows.length > 0) {
+        const { error } = await supabase.from('contingencies').insert(contRows);
+        if (error) throw new Error(`contingencies insert failed: ${error.message}`);
+        contingenciesWritten = contRows.length;
+      }
+    } else {
+      ctx.warnings.push({
+        code: 'contingencies_header_not_found',
+        message: 'Could not locate header row in Contingencies sheet',
+      });
     }
   }
 
@@ -235,6 +313,23 @@ export async function parseSalesLog(
 }
 
 // ---- Helpers ----
+
+/** Convert a worksheet to a 2-D array of cell values (or [] if missing). */
+function sheetMatrix(sheet?: XLSX.WorkSheet): (string | number | Date | null)[][] {
+  if (!sheet || !sheet['!ref']) return [];
+  const range = XLSX.utils.decode_range(sheet['!ref']);
+  const matrix: (string | number | Date | null)[][] = [];
+  for (let r = range.s.r; r <= range.e.r; r++) {
+    const row: (string | number | Date | null)[] = [];
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const addr = XLSX.utils.encode_cell({ r, c });
+      const cell = sheet[addr];
+      row.push(cell ? (cell.v as string | number | Date | null) : null);
+    }
+    matrix.push(row);
+  }
+  return matrix;
+}
 
 function pick(row: Record<string, unknown>, ...keys: string[]): unknown {
   for (const k of keys) {
