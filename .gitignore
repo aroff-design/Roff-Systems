@@ -1,0 +1,68 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+.pnp.cjs
+.yarn/install-state.gz
+bun.lockb
+
+# Build output
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# Environment / secrets — NEVER COMMIT
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+.env.test
+*.pem
+*.key
+
+# Testing
+coverage/
+.nyc_output/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Turborepo
+.turbo/
+
+# Vercel
+.vercel/
+
+# Supabase
+.supabase/
+
+# Local data scratchpad (raw uploaded files for testing)
+.data/
+scratch/
+
+# Python (for parser dev)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Misc
+*.tmp
+*.bak
