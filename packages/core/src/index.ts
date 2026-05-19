@@ -24,6 +24,11 @@ export type {
   GapToGoal,
   HealthStatus,
 } from './analytics/funnel';
+export { computeCommunityHealth } from './analytics/community';
+export type {
+  CommunityHealth,
+  CommunityHealthSnapshot,
+} from './analytics/community';
 export type {
   Json,
   SourceType,
