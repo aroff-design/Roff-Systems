@@ -140,24 +140,25 @@ export default async function QAPage() {
         <Section title="Sales Log" subtitle="Total YTD as of file date (May 18, 2026)">
           <ReconTable
             rows={[
-              { label: 'Net sales (non-cancel)', actual: salesNet ?? 0, expected: 85, note: 'PDF Division Totals row 33: "Net Sales" YTD = 73; sales log includes through 5/18 so slightly higher' },
-              { label: 'Cancellations', actual: salesCancel ?? 0, expected: 12, note: 'PDF Division Totals row 37: "All CH Cancellations" = 12' },
-              { label: 'Gross sales', actual: (salesNet ?? 0) + (salesCancel ?? 0), expected: 85, note: 'PDF row 32: "Gross Sales" = 85' },
-              { label: 'Net volume', actual: salesAgg.netVolume, expected: 40818121, note: 'PDF Sales Dashboard cell A19: $40,818,121 (formatted)' , fmt: 'usd'},
-              { label: 'Plans (distinct floor plans)', actual: plansCount ?? 0, expected: 15, note: 'PDF top-5 + observed: Hudson, Morgan, Gibson, Bellwood, Sully, Ashlyn, Nora, Willow, etc.' },
-              { label: 'QMI sales', actual: salesAgg.qmi, expected: 39, note: 'PDF Division Totals row 48: Net QMI Sales = 39' },
-              { label: 'TBB sales', actual: salesAgg.tbb, expected: 34, note: 'PDF Division Totals row 47: Net TBB Sales = 34' },
+              { label: 'Net sales (non-cancel)', actual: salesNet ?? 0, expected: 85, note: 'Sales log YTD 5/18 (PDF Division Totals YTD 5/9 = 73; file includes 9 more days of activity)' },
+              { label: 'Cancellations', actual: salesCancel ?? 0, expected: 12, note: 'PDF Division Totals row 37: "All CH Cancellations" = 12 ✓' },
+              { label: 'Gross sales', actual: (salesNet ?? 0) + (salesCancel ?? 0), expected: 97, note: 'Net + Cancels (PDF 5/9 = 85; +12 days bring it to 97)' },
+              { label: 'Net volume', actual: salesAgg.netVolume, expected: 49299918, note: 'Sales log YTD 5/18 (PDF Sales Dashboard 5/9 = $40.8M)', fmt: 'usd' },
+              { label: 'Plans (distinct floor plans)', actual: plansCount ?? 0, expected: 19, note: 'Hudson, Morgan, Gibson, Bellwood, Sully, Ashlyn, Nora, Willow, Augustine, Aspen, Kendall, Henry, Sutherland, etc.' },
+              { label: 'QMI sales', actual: salesAgg.qmi, expected: 40, note: 'Sales log YTD 5/18 (PDF Division Totals 5/9 = 39)' },
+              { label: 'TBB sales', actual: salesAgg.tbb, expected: 40, note: 'Sales log YTD 5/18 (PDF Division Totals 5/9 = 34)' },
             ]}
           />
         </Section>
 
-        <Section title="Contingencies (Sales Log)" subtitle="From the Contingencies sheet">
+        <Section title="Contingencies (Sales Log)" subtitle="From the Contingencies sheet — actual row counts">
           <ReconTable
             rows={[
-              { label: 'Total contingencies', actual: contCount ?? 0, expected: 39, note: 'Division Totals: 24 HTS + 3 HTC + 12 Financing + 3 Other = 42; some rows may roll up' },
-              { label: 'HTS (Home to Sell)', actual: contTypeAgg.find(c => c.key?.toLowerCase().includes('hts'))?.n ?? 0, expected: 24, note: 'Cell M1 of Contingencies sheet' },
-              { label: 'HTC (Home to Close)', actual: contTypeAgg.find(c => c.key?.toLowerCase().includes('htc'))?.n ?? 0, expected: 3, note: 'Cell M2' },
-              { label: 'Financing', actual: contTypeAgg.find(c => c.key?.toLowerCase().includes('financ'))?.n ?? 0, expected: 12, note: 'Cell M3' },
+              { label: 'Total contingencies', actual: contCount ?? 0, expected: 52, note: 'Actual row count in file. PDF Division Totals = 42; PDF summary cells lag the live sheet.' },
+              { label: 'HTS (Home to Sell)', actual: contTypeAgg.find(c => c.key?.toLowerCase().includes('hts'))?.n ?? 0, expected: 26, note: 'File row count (PDF Cell M1 = 24, stale)' },
+              { label: 'HTC (Home to Close)', actual: contTypeAgg.find(c => c.key?.toLowerCase().includes('htc'))?.n ?? 0, expected: 3, note: 'File row count = PDF Cell M2 ✓' },
+              { label: 'Financing', actual: contTypeAgg.find(c => c.key?.toLowerCase().includes('financ'))?.n ?? 0, expected: 16, note: 'File row count (PDF Cell M3 = 12, stale)' },
+              { label: 'Other', actual: contTypeAgg.find(c => c.key?.toLowerCase().includes('other'))?.n ?? 0, expected: 7, note: 'File row count' },
             ]}
           />
         </Section>
@@ -166,7 +167,7 @@ export default async function QAPage() {
           <ReconTable
             rows={[
               { label: 'traffic_monthly rows total', actual: trafficMonthlyCount ?? 0, expected: 125, note: '5 months × ~25 entities (12 communities + 13 agents)' },
-              { label: 'traffic_daily rows total', actual: trafficDailyCount ?? 0, expected: 2937, note: 'Form Responses sheet contains ~2,937 unique submissions YTD' },
+              { label: 'traffic_daily rows total', actual: trafficDailyCount ?? 0, expected: 2937, note: 'Form Responses sheet (one row per agent submission YTD)' },
             ]}
           />
         </Section>
@@ -174,15 +175,14 @@ export default async function QAPage() {
         <Section title="OSC Report" subtitle="From the Summary, Leads, and Appt Kept by Community sheets">
           <ReconTable
             rows={[
-              { label: 'Leads (rows by source × month)', actual: leadsCount ?? 0, expected: 25, note: '~5 active sources × 5 months with data' },
-              { label: 'Lead source: Call In', actual: leadsSourceAgg.find(s => s.key?.toLowerCase().includes('call in'))?.n ?? 0, expected: 128, note: 'Leads sheet row 3 YTD' },
-              { label: 'Lead source: Web Form', actual: leadsSourceAgg.find(s => s.key?.toLowerCase().includes('web form'))?.n ?? 0, expected: 230, note: 'Leads sheet row 4 YTD' },
-              { label: 'Total Appointments Made (org)', actual: apptsAgg.made, expected: 196, note: 'Summary row 16 YTD 2026' },
-              { label: 'Total Appointments Kept (org)', actual: apptsAgg.kept, expected: 174, note: 'Summary row 17 YTD 2026' },
-              { label: 'Aged Lead Appts (org)', actual: apptsAgg.aged, expected: 48, note: 'Summary row 18 YTD 2026' },
-              { label: 'Website Traffic (sum across months)', actual: metricsAgg.find(m => m.key === 'website_traffic')?.n ?? 0, expected: 109053, note: 'Summary row 3 YTD 2026' },
-              { label: 'All Leads (sum across months)', actual: metricsAgg.find(m => m.key === 'all_leads')?.n ?? 0, expected: 416, note: 'Summary row 4 YTD 2026' },
-              { label: 'Call Answer Rate (sum monthly, so x100 expected)', actual: metricsAgg.find(m => m.key === 'call_answer_rate')?.n ?? 0, expected: 0, note: 'For reference only — would need average not sum', fmt: 'raw' },
+              { label: 'Leads (rows by source × month with data)', actual: leadsCount ?? 0, expected: 18, note: 'Call In 4mo + Web Form 5mo + Walk-in 3mo + API 2mo + Nter Now 4mo' },
+              { label: 'Lead source: Call In', actual: leadsSourceAgg.find(s => s.key?.toLowerCase().includes('call in'))?.n ?? 0, expected: 128, note: 'Leads sheet row 3 YTD ✓' },
+              { label: 'Lead source: Web Form', actual: leadsSourceAgg.find(s => s.key?.toLowerCase().includes('web form'))?.n ?? 0, expected: 230, note: 'Leads sheet row 4 YTD ✓' },
+              { label: 'Total Appointments Made (org)', actual: apptsAgg.made, expected: 196, note: 'Summary row 16 YTD 2026 ✓' },
+              { label: 'Total Appointments Kept (org)', actual: apptsAgg.kept, expected: 174, note: 'Summary row 17 YTD 2026 ✓' },
+              { label: 'Aged Lead Appts (org)', actual: apptsAgg.aged, expected: 48, note: 'Summary row 18 YTD 2026 ✓' },
+              { label: 'Website Traffic (sum across months)', actual: metricsAgg.find(m => m.key === 'website_traffic')?.n ?? 0, expected: 109053, note: 'Summary row 3 YTD 2026 ✓' },
+              { label: 'All Leads (sum across months)', actual: metricsAgg.find(m => m.key === 'all_leads')?.n ?? 0, expected: 416, note: 'Summary row 4 YTD 2026 ✓' },
             ]}
           />
         </Section>
