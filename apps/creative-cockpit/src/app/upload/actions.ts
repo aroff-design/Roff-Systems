@@ -2,12 +2,23 @@
 
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
-import { detectSourceType, parseUpload, type ParseResult } from '@roff-systems/core';
+import {
+  detectSourceType,
+  parseUpload,
+  type ParseResult,
+  type SourceType,
+} from '@roff-systems/core';
 import { createClient as createServiceSupabase } from '@supabase/supabase-js';
 
 const BUCKET = 'cockpit-uploads';
 
-export interface UploadFileResult {
+export interface UploadMeta {
+  filename: string;
+  storage_path: string;
+  bytes: number;
+}
+
+export interface ProcessFileResult {
   filename: string;
   source_type: string;
   status: 'success' | 'partial' | 'failed';
@@ -17,10 +28,18 @@ export interface UploadFileResult {
 }
 
 /**
- * Server Action: upload weekly files, archive to Storage, parse, write facts.
- * Synchronous (awaits parse) — async queue is a future iteration.
+ * Server Action: after the browser has uploaded files directly to Supabase
+ * Storage, this is called with the list of paths. We create cockpit.uploads
+ * rows, dispatch parsers, and return per-file status.
+ *
+ * Note: file bytes are NOT routed through the Server Action — they live in
+ * Storage. This avoids Next.js 1MB Server Action body size limits.
  */
-export async function uploadWeeklyFiles(formData: FormData): Promise<UploadFileResult[]> {
+export async function processUploadedFiles(
+  files: UploadMeta[],
+): Promise<ProcessFileResult[]> {
+  if (!files || files.length === 0) return [];
+
   const supabase = await createClient();
 
   // Identify current user + their builder access
@@ -29,7 +48,6 @@ export async function uploadWeeklyFiles(formData: FormData): Promise<UploadFileR
   } = await supabase.auth.getUser();
   if (!user) throw new Error('Not authenticated');
 
-  // Pick the first builder this user is mapped to (Creative for now)
   const { data: ubRow } = await supabase
     .from('user_builders')
     .select('builder_id')
@@ -40,14 +58,7 @@ export async function uploadWeeklyFiles(formData: FormData): Promise<UploadFileR
   if (!builderId) {
     throw new Error('User has no builder mapping');
   }
-  const { data: bRow } = await supabase
-    .from('builders')
-    .select('slug')
-    .eq('id', builderId)
-    .maybeSingle();
-  const builderSlug = (bRow as { slug?: string } | null)?.slug ?? 'unknown-builder';
 
-  // Service-role client for cockpit fact-table writes (bypasses RLS)
   const serviceUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!serviceKey) {
@@ -58,43 +69,20 @@ export async function uploadWeeklyFiles(formData: FormData): Promise<UploadFileR
     db: { schema: 'cockpit' },
   });
 
-  const files = formData.getAll('files').filter((f): f is File => f instanceof File);
-  const results: UploadFileResult[] = [];
+  const results: ProcessFileResult[] = [];
 
   for (const file of files) {
-    const sourceType = detectSourceType(file.name);
-    const date = new Date().toISOString().slice(0, 10);
-    const storagePath = `${builderSlug}/${date}/${Date.now()}-${file.name}`;
+    const sourceType: SourceType = detectSourceType(file.filename);
 
-    const fileBytes = new Uint8Array(await file.arrayBuffer());
-
-    // 1. Archive original to Storage (use service client to bypass any RLS surprises)
-    const { error: storageErr } = await serviceClient.storage
-      .from(BUCKET)
-      .upload(storagePath, fileBytes, {
-        contentType: file.type || 'application/octet-stream',
-        upsert: false,
-      });
-    if (storageErr) {
-      results.push({
-        filename: file.name,
-        source_type: sourceType,
-        status: 'failed',
-        errors: [`Storage upload failed: ${storageErr.message}`],
-        warnings: [],
-      });
-      continue;
-    }
-
-    // 2. Create cockpit.uploads row
+    // 1. Create cockpit.uploads row
     const { data: uploadRow, error: upErr } = await serviceClient
       .from('uploads')
       .insert({
         builder_id: builderId,
-        filename: file.name,
+        filename: file.filename,
         source_type: sourceType,
-        storage_path: storagePath,
-        bytes: file.size,
+        storage_path: file.storage_path,
+        bytes: file.bytes,
         uploaded_by: user.id,
         parse_status: 'pending',
       })
@@ -103,7 +91,7 @@ export async function uploadWeeklyFiles(formData: FormData): Promise<UploadFileR
 
     if (upErr || !uploadRow) {
       results.push({
-        filename: file.name,
+        filename: file.filename,
         source_type: sourceType,
         status: 'failed',
         errors: [`Upload record insert failed: ${upErr?.message ?? 'unknown'}`],
@@ -112,7 +100,7 @@ export async function uploadWeeklyFiles(formData: FormData): Promise<UploadFileR
       continue;
     }
 
-    // 3. Parse + write facts (synchronous)
+    // 2. Parse + write facts
     let parseResult: ParseResult;
     try {
       parseResult = await parseUpload({
@@ -120,9 +108,9 @@ export async function uploadWeeklyFiles(formData: FormData): Promise<UploadFileR
         builder_id: builderId,
         upload_id: uploadRow.id as string,
         source_type: sourceType,
-        filename: file.name,
+        filename: file.filename,
         storage_bucket: BUCKET,
-        storage_path: storagePath,
+        storage_path: file.storage_path,
       });
     } catch (e) {
       parseResult = {
@@ -135,7 +123,7 @@ export async function uploadWeeklyFiles(formData: FormData): Promise<UploadFileR
       };
     }
 
-    // 4. Update upload row status
+    // 3. Update upload row status
     await serviceClient
       .from('uploads')
       .update({
@@ -147,7 +135,7 @@ export async function uploadWeeklyFiles(formData: FormData): Promise<UploadFileR
       .eq('id', uploadRow.id);
 
     results.push({
-      filename: file.name,
+      filename: file.filename,
       source_type: sourceType,
       status: parseResult.status,
       rows_written: parseResult.rows_written,
@@ -159,4 +147,43 @@ export async function uploadWeeklyFiles(formData: FormData): Promise<UploadFileR
   revalidatePath('/');
   revalidatePath('/upload');
   return results;
+}
+
+/**
+ * Return the storage path prefix the browser should use for new uploads.
+ * Browser-side code can't easily look up the builder slug from RLS-gated
+ * queries, so we expose this here.
+ */
+export async function getUploadPathPrefix(): Promise<{
+  builderId: string;
+  builderSlug: string;
+  dateSegment: string;
+}> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error('Not authenticated');
+
+  const { data: ubRow } = await supabase
+    .from('user_builders')
+    .select('builder_id')
+    .eq('user_id', user.id)
+    .limit(1)
+    .maybeSingle();
+  const builderId = (ubRow as { builder_id?: string } | null)?.builder_id;
+  if (!builderId) throw new Error('User has no builder mapping');
+
+  const { data: bRow } = await supabase
+    .from('builders')
+    .select('slug')
+    .eq('id', builderId)
+    .maybeSingle();
+  const builderSlug = (bRow as { slug?: string } | null)?.slug ?? 'unknown-builder';
+
+  return {
+    builderId,
+    builderSlug,
+    dateSegment: new Date().toISOString().slice(0, 10),
+  };
 }
