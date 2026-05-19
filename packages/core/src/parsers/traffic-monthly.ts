@@ -132,6 +132,18 @@ export async function parseTrafficMonthly(
       });
     }
 
+    // Idempotency: delete any existing rows for this period BEFORE inserting.
+    // Each monthly traffic file owns exactly one month; re-uploading replaces
+    // that month's data only, leaving other months intact.
+    if (periodStart && periodEnd) {
+      const { error: delErr } = await supabase
+        .from('traffic_monthly')
+        .delete()
+        .eq('builder_id', ctx.builder_id)
+        .eq('period_start', periodStart);
+      if (delErr) throw new Error(`traffic_monthly delete (idempotency) failed: ${delErr.message}`);
+    }
+
     // Insert communities + agents separately so PostgREST doesn't pad nulls
     // for keys only one half has (community rows lack samis/agent_id, etc.)
     if (communityRows.length > 0) {
@@ -185,6 +197,15 @@ export async function parseTrafficMonthly(
     }
 
     if (dailyRows.length > 0) {
+      // Idempotency: each monthly file's Form Responses sheet covers the
+      // entire history of submissions (not just the current month).
+      // Delete all existing daily rows for this builder before inserting.
+      const { error: delErr } = await supabase
+        .from('traffic_daily')
+        .delete()
+        .eq('builder_id', ctx.builder_id);
+      if (delErr) throw new Error(`traffic_daily delete (idempotency) failed: ${delErr.message}`);
+
       // Chunked insert to avoid payload size limits
       const CHUNK = 500;
       for (let i = 0; i < dailyRows.length; i += CHUNK) {

@@ -56,6 +56,22 @@ export async function parseSalesLog(
 ): Promise<SalesLogResult> {
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
 
+  // ---------- 0. Idempotency: this is a YTD file, replaces all prior sales ----------
+  // Delete all existing sales + contingencies for this builder. The current
+  // file is the new source of truth for everything sales-related YTD.
+  const { error: contDelErr } = await supabase
+    .from('contingencies')
+    .delete()
+    .eq('builder_id', ctx.builder_id);
+  if (contDelErr)
+    throw new Error(`contingencies delete (idempotency) failed: ${contDelErr.message}`);
+  const { error: salesDelErr } = await supabase
+    .from('sales')
+    .delete()
+    .eq('builder_id', ctx.builder_id);
+  if (salesDelErr)
+    throw new Error(`sales delete (idempotency) failed: ${salesDelErr.message}`);
+
   // ---------- 1. Upsert plans we discover ----------
   // First pass: collect distinct floorplan names from all monthly tabs.
   const planNames = new Set<string>();

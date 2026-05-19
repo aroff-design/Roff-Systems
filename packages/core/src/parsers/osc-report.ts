@@ -73,6 +73,21 @@ export async function parseOscReport(
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
   const year = inferReportYear(workbook);
 
+  // Idempotency: OSC report is a YTD file, fully replaces prior OSC data
+  // for this builder. monthly_metrics is upserted (not deleted) because the
+  // unique constraint handles it naturally.
+  const { error: leadsDelErr } = await supabase
+    .from('leads')
+    .delete()
+    .eq('builder_id', ctx.builder_id);
+  if (leadsDelErr) throw new Error(`leads delete (idempotency) failed: ${leadsDelErr.message}`);
+  const { error: apptsDelErr } = await supabase
+    .from('appointments_monthly')
+    .delete()
+    .eq('builder_id', ctx.builder_id);
+  if (apptsDelErr)
+    throw new Error(`appointments_monthly delete (idempotency) failed: ${apptsDelErr.message}`);
+
   // ----- Build matrices for the sheets we use -----
   const summaryMatrix = sheetMatrix(workbook.Sheets['Summary']);
   const leadsMatrix = sheetMatrix(workbook.Sheets['Leads']);

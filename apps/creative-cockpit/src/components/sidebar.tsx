@@ -17,6 +17,7 @@ const NAV: NavItem[] = [
   { label: 'Agents', href: '/agents', section: 'L2 — Operator' },
   { label: 'Pipeline', href: '/pipeline', section: 'L2 — Operator' },
   { label: 'Upload', href: '/upload', section: 'Data' },
+  { label: 'QA / Reconcile', href: '/qa', section: 'Data' },
 ];
 
 export function Sidebar() {
